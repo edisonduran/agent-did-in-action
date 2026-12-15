@@ -93,7 +93,22 @@ export interface Verdict {
   sdkCall: string;
   ok: boolean;
   reason?: string;
+  /** What that call returned or threw, untouched. */
+  returned: Returned;
   stages: StageView[];
+}
+
+/** The outcome of an SDK call, as the code panel prints it. */
+export type Returned = { value: unknown } | { thrown: { name: string; reason?: string } };
+
+/** The source files of `src/xray/code`, one per party. */
+export type CodeFile = 'company' | 'witness' | 'supplier' | 'agent' | 'inside' | 'bank' | 'attacker';
+
+/** The code a step ran: `#region`s of one file and, for a check, what the SDK answered. */
+export interface CodeRef {
+  file: CodeFile;
+  regions: string[];
+  returned?: Returned;
 }
 
 export interface LogEntryView {
@@ -212,4 +227,6 @@ export interface View {
   /** Minutes the bank's clock is ahead of real time (only the replay scene moves it). */
   bankClockAheadMin: number;
   score?: Score;
+  /** The SDK code this step ran, in the order it ran. Empty when the step calls nothing. */
+  code: CodeRef[];
 }

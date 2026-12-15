@@ -1,4 +1,4 @@
-import type { KeyRole, NodeId, OpId, StageId, StageView } from '../engine/types';
+import type { CodeFile, KeyRole, NodeId, OpId, StageId, StageView } from '../engine/types';
 
 export interface SceneText {
   nav: string;
@@ -31,6 +31,18 @@ export interface Dict {
     fictional: string;
     scenes: string;
     stageLabel: string;
+  };
+  /** The panel that prints the code a step ran. */
+  code: {
+    toggle: string;
+    title: string;
+    /** Whose code each file of `src/xray/code` is. */
+    files: Record<CodeFile, string>;
+    returned: string;
+    threw: string;
+    none: string;
+    noneHint: string;
+    note: string;
   };
   nodes: Record<NodeId, { t: string; s: string; o: string }>;
   organs: Record<string, string>;

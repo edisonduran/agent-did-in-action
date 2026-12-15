@@ -30,6 +30,24 @@ export const es: Dict = {
     scenes: 'Escenas',
     stageLabel: 'Actores: controlador, agente, proveedor, servidor web, testigo, banco verificador y atacante',
   },
+  code: {
+    toggle: 'Código',
+    title: 'El código que ejecutó este paso',
+    files: {
+      company: 'la organización',
+      witness: 'el testigo',
+      supplier: 'el agente del proveedor',
+      agent: 'el agente de pagos',
+      inside: 'lo que produjo signHttpRequest',
+      bank: 'el banco (verificador)',
+      attacker: 'el atacante',
+    },
+    returned: 'devolvió',
+    threw: 'lanzó',
+    none: 'Este paso no ejecuta código.',
+    noneHint: 'Aquí no se firma ni se verifica nada. Avanza y este panel muestra el código que corre cada parte, con lo que responde el SDK.',
+    note: 'de <code>src/xray/code</code> · <b>resaltado</b>: @agentdid/sdk',
+  },
   nodes: {
     ctrl: { t: 'Controlador', s: 'Orvanta Logística · CFO', o: 'llave de control (HSM)' },
     host: { t: 'Servidor web', s: 'agents.orvanta.example', o: 'did.jsonl + testigo' },
@@ -397,7 +415,7 @@ export const es: Dict = {
       '<b>Placa B.</b> La operación o el verificador por dentro: cada pregunta, en orden, y en cuál se detiene.',
       '<b>Rayos X.</b> Apágalos para ver lo que vería una persona: dos mensajes iguales.',
     ],
-    legendKeys: 'Avanza con <b>Siguiente</b> o con las flechas del teclado. <b>X</b> enciende y apaga los rayos X.',
+    legendKeys: 'Avanza con <b>Siguiente</b> o con las flechas del teclado. <b>X</b> enciende y apaga los rayos X. <b>C</b> cambia el escenario por el código que ejecuta cada paso.',
     limits: 'Lo que esto no promete',
     limitRows: [
       '<b>No juzga la decisión.</b> Una firma válida dice quién ordenó el pago, no que pagar fuera buena idea. Dentro de su permiso, un agente manipulado sigue siendo un riesgo.',

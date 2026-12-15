@@ -80,6 +80,14 @@ call made in the browser. The agent's reasoning and the network are simulated;
 companies, domains and amounts are fictional. Use the arrow keys to move, `X`
 to turn the X-ray off, and `#<scene>-<step>` in the URL to jump to a step.
 
+Press `C` (or open with `&code=1`) to swap the stage for the code each step
+runs: how the organization creates and publishes the two DIDs, how the agent
+signs, how the bank verifies, and what the attacker does. The panel prints
+[`src/xray/code/`](src/xray/code), one file per party, and those are the
+modules the walkthrough imports and calls. Next to each check it shows what
+the SDK returned or threw. The signing steps add `inside.ts`, which opens the
+result of the one `signHttpRequest` call with the SDK's public helpers.
+
 
 ---
 
@@ -212,7 +220,7 @@ agent-did-in-action/
 │   ├── sim/                ← engine, runtime, scenarios (pure TS, unit-tested)
 │   ├── telemetry/          ← Plausible wrapper
 │   ├── ui/                 ← Header / Hud / TraceInspector / BlockedModal
-│   └── xray/               ← "X-ray of a heist" walkthrough: engine, EN/ES texts, UI
+│   └── xray/               ← "X-ray of a heist" walkthrough: engine, the SDK code it prints, EN/ES texts, UI
 ├── tests/                  ← vitest unit + ui tests
 ├── tests-e2e/              ← Playwright cross-browser smoke
 ├── scripts/                ← smoke, manifest validation, bundle guardrails
