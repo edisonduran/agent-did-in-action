@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DEMO_REGISTRY } from '../demos/_registry';
 import { track } from '../telemetry/plausible';
+import { XRAY_DEMO } from '../xray/meta';
 
 interface GalleryProps {
   onPick: (id: string) => void;
@@ -56,6 +57,38 @@ export function Gallery({ onPick }: GalleryProps) {
             ))}
           </div>
         </header>
+
+        {filter !== 'community' && (
+          <button
+            data-testid={`gallery-card-${XRAY_DEMO.id}`}
+            type="button"
+            onClick={() => {
+              track('gallery.demo.picked', { id: XRAY_DEMO.id });
+              onPick(XRAY_DEMO.id);
+            }}
+            className="group mb-4 block w-full rounded-lg border border-sky-300/30 bg-[#0a1622] p-5 text-left transition hover:border-sky-200/70"
+            style={{ borderLeftColor: '#d9f2ff', borderLeftWidth: 4 }}
+          >
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-plaza-text">{XRAY_DEMO.title}</h2>
+              <span className="rounded bg-sky-400/15 px-2 py-0.5 text-[10px] uppercase tracking-wide text-sky-200">
+                Guided walkthrough
+              </span>
+            </div>
+            <p className="text-sm text-plaza-dim">{XRAY_DEMO.tagline}</p>
+            <p className="mt-3 text-xs italic text-plaza-dim/80">Problem: {XRAY_DEMO.problem}</p>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {XRAY_DEMO.tags.map((t) => (
+                <span key={t} className="rounded bg-plaza-bg px-2 py-0.5 text-[10px] text-plaza-dim">
+                  {t}
+                </span>
+              ))}
+            </div>
+            <p className="mt-4 text-xs text-sky-200 opacity-0 transition group-hover:opacity-100">
+              Open walkthrough →
+            </p>
+          </button>
+        )}
 
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {visible.map(({ manifest, heroSrc }) => (

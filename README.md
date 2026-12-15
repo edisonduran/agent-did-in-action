@@ -61,6 +61,25 @@ documents are generated in the browser, signatures are verified with
 `@agentdid/sdk`, and blocked handoffs surface the actual reason. There is no
 blockchain, no RPC, no gas, and no persistence.
 
+### Guided walkthrough: X-ray of a heist
+
+`?demo=xray-heist` is a different kind of entry: a step-by-step walkthrough for
+a talk or a workshop, in English and Spanish. An AI agent is about to pay a
+USD 4.8M invoice, and an attacker goes after the agent and after its verifier.
+
+| Act | What you see |
+|---|---|
+| Identity | Control key vs. agent key, the `did:webvh` log, the witness, and the verifier's policy. |
+| The order, step by step | Eleven steps from the agent's tool call to the bytes on the wire: body digest, each header, the covered components, the signature base, and the Ed25519 signature. |
+| The bank verifies | The files the resolver fetches and each check, in the SDK's order. |
+| Seven attacks | A forged invoice, tampering in transit, replay, a look-alike identity, a rewritten log and an internal-network DID, a stolen key (with emergency rotation), and a manipulated agent held back by a delegated capability. |
+| Forensic report | Every attempt re-run on the spot, with the reason the SDK returned, and what the protocol does not promise. |
+
+Every accept or reject on screen is the return value of an `@agentdid/sdk`
+call made in the browser. The agent's reasoning and the network are simulated;
+companies, domains and amounts are fictional. Use the arrow keys to move, `X`
+to turn the X-ray off, and `#<scene>-<step>` in the URL to jump to a step.
+
 
 ---
 
@@ -142,6 +161,8 @@ CI enforces the same contract on every PR and push to `main`:
 - production build
 - per-demo bundle cap (`150 KB gz`)
 - Playwright smoke
+- the X-ray walkthrough's script, as a test: each attempt must end with the
+  verdict and the SDK reason the story tells
 
 This matters because the gallery is intentionally open to community demos, but
 the baseline quality bar is not negotiable.
@@ -190,7 +211,8 @@ agent-did-in-action/
 │   ├── scene/              ← PixiJS scene + isometric grid
 │   ├── sim/                ← engine, runtime, scenarios (pure TS, unit-tested)
 │   ├── telemetry/          ← Plausible wrapper
-│   └── ui/                 ← Header / Hud / TraceInspector / BlockedModal
+│   ├── ui/                 ← Header / Hud / TraceInspector / BlockedModal
+│   └── xray/               ← "X-ray of a heist" walkthrough: engine, EN/ES texts, UI
 ├── tests/                  ← vitest unit + ui tests
 ├── tests-e2e/              ← Playwright cross-browser smoke
 ├── scripts/                ← smoke, manifest validation, bundle guardrails

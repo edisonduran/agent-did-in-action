@@ -8,6 +8,7 @@ import { track, trackFirstInteraction } from './telemetry/plausible';
 import { initSound, isMuted, setMuted } from './sound/cues';
 import { findDemo } from './demos/_registry';
 import type { DemoModule } from './demos/types';
+import { XRAY_DEMO } from './xray/meta';
 
 // Lazy-load the scene: it pulls in PixiJS and @agentdid/sdk
 // (~600 KB compressed). Splitting them out lets the header + HUD paint
@@ -15,6 +16,9 @@ import type { DemoModule } from './demos/types';
 const SceneContainer = lazy(() =>
   import('./scene/SceneContainer').then((m) => ({ default: m.SceneContainer })),
 );
+
+// The X-ray heist is a full-screen guided walkthrough with its own layout, loaded on demand.
+const XrayHeist = lazy(() => import('./xray/ui/XrayHeist'));
 
 function readDemoIdFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -88,11 +92,13 @@ export default function App() {
   const entry = useMemo(() => findDemo(selectedId), [selectedId]);
 
   useEffect(() => {
+    // The walkthrough sets its own title, in the language it is shown in.
+    if (selectedId === XRAY_DEMO.id) return;
     document.title = buildDocumentTitle(selectedId, demo);
   }, [selectedId, demo]);
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!selectedId || selectedId === XRAY_DEMO.id) {
       setDemo(null);
       setDemoError(null);
       return;
@@ -165,6 +171,14 @@ export default function App() {
       return next;
     });
   }, []);
+
+  if (selectedId === XRAY_DEMO.id) {
+    return (
+      <Suspense fallback={<SceneSkeleton title={XRAY_DEMO.title} />}>
+        <XrayHeist onBack={handleBack} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">
