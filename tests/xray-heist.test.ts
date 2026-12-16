@@ -1,4 +1,6 @@
+import * as sdk from '@agentdid/sdk';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CODE_FILES, SDK_API, excerpt, regionsOf } from '../src/xray/code';
 import { SCENES, runAllScores } from '../src/xray/engine/story';
 import { createWorld, resetWorld, type World } from '../src/xray/engine/world';
 import { es } from '../src/xray/i18n/es';
@@ -81,6 +83,52 @@ describe('x-ray heist', () => {
     expect(resolve.ev.fetched).toBe(0);
   });
 
+  it('every step prints code that exists, and every printed region belongs to a step', async () => {
+    const shown = new Set<string>();
+    const silent: string[] = [];
+    for (const scene of SCENES) {
+      if (scene.id === 'forensics') continue; // it re-runs every scene; checked below
+      await resetWorld(w);
+      for (const [i, step] of scene.steps.entries()) {
+        const v = await step.run(w);
+        if (v.code.length === 0) silent.push(`${scene.id}-${i + 1}`);
+        for (const ref of v.code) {
+          for (const region of ref.regions) {
+            const { lines } = excerpt(ref.file, region);
+            expect(lines.join('').trim(), `${ref.file}#${region}`).not.toBe('');
+            // the panel is read from the back of a room: no line may need to wrap
+            for (const line of lines) expect(line.length, `${ref.file}#${region}: ${line}`).toBeLessThanOrEqual(80);
+            shown.add(`${ref.file}#${region}`);
+          }
+        }
+        // a step that ends in a verdict prints the check that gave it, with the SDK's own answer
+        if (v.b.kind === 'checks') {
+          const last = v.code[v.code.length - 1];
+          expect(last.returned, `${scene.id}-${i + 1}`).toBe(v.b.verdict.returned);
+          expect(last.file).toBe(v.b.verdict.checker);
+        }
+      }
+    }
+    await resetWorld(w);
+    // the steps where nobody signs or verifies: the cast, the key theft, the injected instruction
+    expect(silent).toEqual(['cast-1', 'a6-stolen-key-1', 'a7-injected-3']);
+    const all = CODE_FILES.flatMap((file) => regionsOf(file).map((region) => `${file}#${region}`));
+    expect([...shown].sort()).toEqual(all.sort());
+  });
+
+  it('what the code panel marks as SDK is in the installed SDK, and is used by the printed code', () => {
+    const members = new Set<string>([
+      ...Object.keys(sdk),
+      ...Object.getOwnPropertyNames(sdk.AgentDidClient.prototype),
+      ...Object.getOwnPropertyNames(sdk.AgentIdentity.prototype),
+    ]);
+    const printed = CODE_FILES.flatMap((file) => regionsOf(file).flatMap((region) => excerpt(file, region).lines)).join('\n');
+    for (const name of SDK_API) {
+      expect(members.has(name), `${name} is not in @agentdid/sdk`).toBe(true);
+      expect(new RegExp(`\\b${name}\\b`).test(printed), `${name} is not in the printed code`).toBe(true);
+    }
+  });
+
   it('both languages have a text for every step of every scene', () => {
     for (const dict of [es, en]) {
       for (const scene of SCENES) {
@@ -88,6 +136,7 @@ describe('x-ray heist', () => {
         expect(text, `${dict.lang}: scene ${scene.id}`).toBeDefined();
         expect(text.steps, `${dict.lang}: steps of ${scene.id}`).toHaveLength(scene.steps.length);
       }
+      expect(Object.keys(dict.code.files).sort()).toEqual([...CODE_FILES].sort());
     }
   });
 });

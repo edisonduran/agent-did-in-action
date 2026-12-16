@@ -30,6 +30,24 @@ export const en: Dict = {
     scenes: 'Scenes',
     stageLabel: 'Actors: controller, agent, supplier, web server, witness, verifying bank and attacker',
   },
+  code: {
+    toggle: 'Code',
+    title: 'The code this step ran',
+    files: {
+      company: 'the organization',
+      witness: 'the witness',
+      supplier: "the supplier's agent",
+      agent: 'the payments agent',
+      inside: 'what signHttpRequest produced',
+      bank: 'the bank (verifier)',
+      attacker: 'the attacker',
+    },
+    returned: 'returned',
+    threw: 'threw',
+    none: 'No code in this step.',
+    noneHint: 'Nothing is signed or verified here. Move on and this panel shows the code each party runs, with what the SDK answers.',
+    note: 'from <code>src/xray/code</code> · <b>highlighted</b>: @agentdid/sdk',
+  },
   nodes: {
     ctrl: { t: 'Controller', s: 'Orvanta Logística · CFO', o: 'control key (HSM)' },
     host: { t: 'Web server', s: 'agents.orvanta.example', o: 'did.jsonl + witness file' },
@@ -397,7 +415,7 @@ export const en: Dict = {
       '<b>Plate B.</b> Inside the operation or the verifier: every question, in order, and where it stops.',
       '<b>X-ray.</b> Turn it off to see what a person would see: two identical messages.',
     ],
-    legendKeys: 'Move with <b>Next</b> or the arrow keys. <b>X</b> toggles the X-ray.',
+    legendKeys: 'Move with <b>Next</b> or the arrow keys. <b>X</b> toggles the X-ray. <b>C</b> swaps the stage for the code each step runs.',
     limits: 'What this does not promise',
     limitRows: [
       '<b>It does not judge the decision.</b> A valid signature says who ordered the payment, not that paying was a good idea. Within its capability, a manipulated agent is still a risk.',

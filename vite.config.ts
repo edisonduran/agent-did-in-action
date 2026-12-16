@@ -44,7 +44,7 @@ export default defineConfig({
           // Each demo gets its own chunk so the registry is the only thing
           // the gallery pays for up front.
           // The X-ray heist walkthrough: one chunk, under the same size cap as a demo.
-          if (/[\\/]src[\\/]xray[\\/](engine|i18n|ui|fmt)/.test(id)) return 'demo-xray-heist';
+          if (/[\\/]src[\\/]xray[\\/](engine|i18n|ui|code|fmt)/.test(id)) return 'demo-xray-heist';
           const demoMatch = id.match(/[\\/]src[\\/]demos[\\/]([^\\/]+)[\\/]/);
           if (demoMatch && demoMatch[1] !== '_registry.ts' && !demoMatch[1].startsWith('_')) {
             return `demo-${demoMatch[1]}`;

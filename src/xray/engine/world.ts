@@ -13,26 +13,26 @@
 import {
   AgentDidClient,
   AgentIdentity,
-  InMemoryAgentRegistry,
-  InMemoryNonceStore,
   LocalKeySigner,
-  WebvhDIDDocumentSource,
   buildSignatureBase,
-  createDidWebvhWitnessProof,
-  decodePublicKeyMultibase,
   didKeyFromPublicKey,
   encodePublicKeyMultibase,
-  parseSignatureHeader,
   parseSignatureInputHeader,
-  requestUrlFormProblem,
 } from '@agentdid/sdk';
-import type { AgentCapability, DidDocument, NonceStore } from '@agentdid/sdk';
+import type { AgentCapability, DidDocument } from '@agentdid/sdk';
+import { invoiceIsAuthentic, type AgentKeys } from '../code/agent';
+import { registerLookalike } from '../code/attacker';
+import { bankPolicy, bankVerifier, verifyDelegatedPayment, verifyPayment, type BankPolicy } from '../code/bank';
+import { createOrganization, organizationClient, publishLog } from '../code/company';
+import { contentDigest, sha256, signatureBase, signatureBytes, signatureInput, urlProblem, verifiesByHand } from '../code/inside';
+import { witnessService } from '../code/witness';
 import type {
   Anatomy,
   Evidence,
   KeyRole,
   LogEntryView,
   LogView,
+  Returned,
   SignedInvoice,
   SignedRequest,
   StageId,
@@ -42,7 +42,6 @@ import type {
 
 export const BANK_ORIGIN = 'https://api.bancocumbre.example';
 export const PAYMENTS_URL = `${BANK_ORIGIN}/v1/payments`;
-const SIGNATURE_LIFETIME_SECONDS = 300;
 
 export interface Org {
   key: 'orvanta' | 'supplier' | 'attacker';
@@ -85,7 +84,8 @@ export interface World {
   company: AgentDidClient;
   bank: AgentDidClient;
   agentVerifier: AgentDidClient;
-  nonces: NonceStore;
+  /** Who the bank does business with, and the nonces it has seen. */
+  policy: BankPolicy;
   roles: Map<string, KeyRole>;
   baseRoles: Map<string, KeyRole>;
   paid: number;
@@ -98,8 +98,6 @@ export interface World {
 const encoder = new TextEncoder();
 const toHex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const toBase64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
-const sha256 = async (text: string): Promise<Uint8Array> =>
-  new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
 
 /** Where a did:webvh log lives (did:webvh v1.0 DID-to-HTTPS transformation). */
 export function logUrl(did: string): string {
@@ -112,98 +110,71 @@ export const witnessUrl = (did: string): string => logUrl(did).replace(/did\.jso
 export const fragment = (keyId: string): string => keyId.slice(keyId.indexOf('#') + 1);
 
 function publish(web: Map<string, string>, client: AgentDidClient, did: string): void {
-  web.set(logUrl(did), client.exportDidWebvhHistory(did));
-  const witnessFile = client.exportDidWebvhWitnessFile(did);
-  if (witnessFile) web.set(witnessUrl(did), witnessFile);
+  publishLog(client, did, (file, text) => web.set(file === 'did.jsonl' ? logUrl(did) : witnessUrl(did), text));
 }
 /** The company publishes the current log of its agent. */
 export const publishAgentLog = (w: World): void => publish(w.web, w.company, w.orvanta.did);
 
 /* ---------- creation ---------- */
 
-async function createOrg(
-  key: Org['key'],
-  domain: string,
-  orgName: string,
-  agent: { path: string; name: string; description: string },
-  witness: World['witness'] | undefined,
-  web: Map<string, string>,
-): Promise<Org> {
-  const client = new AgentDidClient({
-    collectWitnessProofs: async (request) =>
-      witness
-        ? [await createDidWebvhWitnessProof({ log: request.log, witnessFile: request.witnessFile, signer: witness.signer })]
-        : [],
-  });
-  const [controllerSigner] = LocalKeySigner.generate();
-  // The organization's own DID: self-controlled, its key able to endorse its agents and to delegate.
-  const controller = await client.createAgent(controllerSigner, {
-    name: orgName,
-    signer: controllerSigner,
-    webvh: { domain: `id.${domain}`, controllerDid: '{DID}', controllerSigner },
-    additionalVerificationRelationships: ['capabilityInvocation', 'capabilityDelegation'],
-  });
-  const created = await client.createAgent(controllerSigner, {
-    name: agent.name,
-    description: agent.description,
-    webvh: {
-      domain: `agents.${domain}`,
-      controllerDid: controller.document.id,
-      controllerSigner,
-      pathSegments: [agent.path],
-      ...(witness ? { witness: { threshold: 1, witnesses: [witness.did] } } : {}),
-    },
-    additionalVerificationRelationships: ['capabilityInvocation'],
-  });
-  publish(web, client, controller.document.id);
-  publish(web, client, created.document.id);
-  const keyId = String(created.document.assertionMethod?.[0]);
+type Made = Awaited<ReturnType<typeof createOrganization>>;
+
+/** Publishes a new organization's two logs and keeps what the story needs of it. */
+async function register(key: Org['key'], client: AgentDidClient, made: Made, web: Map<string, string>): Promise<Org> {
+  const controller = made.organization.document;
+  const document = made.agent.document;
+  publish(web, client, controller.id);
+  publish(web, client, document.id);
+  const keyId = String(document.assertionMethod?.[0]);
   return {
     key,
     client,
-    controllerSigner,
-    controllerDid: controller.document.id,
-    controllerKeyId: String(controller.document.capabilityDelegation?.[0]),
-    controllerKey: encodePublicKeyMultibase(await controllerSigner.getPublicKey()),
-    did: created.document.id,
+    controllerSigner: made.controllerSigner,
+    controllerDid: controller.id,
+    controllerKeyId: String(controller.capabilityDelegation?.[0]),
+    controllerKey: encodePublicKeyMultibase(await made.controllerSigner.getPublicKey()),
+    did: document.id,
     keyId,
-    privateKey: created.agentPrivateKey,
-    publicKey: created.document.verificationMethod.find((m) => m.id === keyId)?.publicKeyMultibase ?? '',
+    privateKey: made.agent.agentPrivateKey,
+    publicKey: document.verificationMethod.find((m) => m.id === keyId)?.publicKeyMultibase ?? '',
   };
 }
 
 function makeVerifier(w: World): AgentDidClient {
-  const source = new WebvhDIDDocumentSource({
-    fetchFn: async (url: string) => {
+  return bankVerifier(
+    async (url: string) => {
       w.fetched.push(url);
       const text = w.web.get(url);
       return text === undefined
         ? { ok: false, status: 404, text: async () => '' }
         : { ok: true, status: 200, text: async () => text };
     },
-  });
-  const client = new AgentDidClient({ clock: () => new Date(Date.now() + w.offsetMs) });
-  // cacheTtlMs 0: this verifier re-fetches the log for every request, so a revocation takes effect at once.
-  client.useProductionResolver({
-    registry: new InMemoryAgentRegistry(),
-    documentSource: source,
-    webvhDocumentSource: source,
-    cacheTtlMs: 0,
-  });
-  return client;
+    () => new Date(Date.now() + w.offsetMs),
+  );
 }
 
 export async function createWorld(): Promise<World> {
   const [witnessSigner] = LocalKeySigner.generate();
   const witness = { signer: witnessSigner, did: didKeyFromPublicKey(await witnessSigner.getPublicKey()) };
   const baseWeb = new Map<string, string>();
-  const orvanta = await createOrg('orvanta', 'orvanta.example', 'Orvanta Logística',
-    { path: 'tesorero-7', name: 'Tesorero-7', description: 'Supplier payments agent' }, witness, baseWeb);
-  const supplier = await createOrg('supplier', 'acerosnordica.example', 'Aceros Nórdica',
-    { path: 'cobros', name: 'Cobros', description: 'Invoicing agent' }, witness, baseWeb);
+  const witnessed = () => organizationClient(witnessService(witnessSigner));
+  let client = witnessed();
+  const orvanta = await register('orvanta', client, await createOrganization(client, {
+    name: 'Orvanta Logística',
+    domain: 'orvanta.example',
+    agent: { path: 'tesorero-7', name: 'Tesorero-7', description: 'Supplier payments agent' },
+    witnessDid: witness.did,
+  }), baseWeb);
+  client = witnessed();
+  const supplier = await register('supplier', client, await createOrganization(client, {
+    name: 'Aceros Nórdica',
+    domain: 'acerosnordica.example',
+    agent: { path: 'cobros', name: 'Cobros', description: 'Invoicing agent' },
+    witnessDid: witness.did,
+  }), baseWeb);
   // One letter away from the real domain, and no witness: nobody vouches for this log but its owner.
-  const attacker = await createOrg('attacker', 'oruanta.example', 'Oruanta Logística',
-    { path: 'tesorero-7', name: 'Tesorero-7', description: 'Supplier payments agent' }, undefined, baseWeb);
+  client = organizationClient(async () => []);
+  const attacker = await register('attacker', client, await registerLookalike(client), baseWeb);
   const baseRoles = new Map<string, KeyRole>([
     [orvanta.controllerKey, 'orvanta-control'],
     [orvanta.publicKey, 'orvanta-agent'],
@@ -227,15 +198,10 @@ export async function resetWorld(w: World): Promise<void> {
   w.fraud = 0;
   w.s = {};
   w.roles = new Map(w.baseRoles);
-  w.nonces = new InMemoryNonceStore({ now: () => Math.floor((Date.now() + w.offsetMs) / 1000) });
+  w.policy = bankPolicy([w.orvanta.controllerDid], () => new Date(Date.now() + w.offsetMs));
   w.bank = makeVerifier(w);
   w.agentVerifier = makeVerifier(w);
-  const { witness } = w;
-  w.company = new AgentDidClient({
-    collectWitnessProofs: async (request) => [
-      await createDidWebvhWitnessProof({ log: request.log, witnessFile: request.witnessFile, signer: witness.signer }),
-    ],
-  });
+  w.company = organizationClient(witnessService(w.witness.signer));
   await w.company.importDidWebvhHistory(w.baseWeb.get(logUrl(w.orvanta.controllerDid)) ?? '');
   await w.company.importDidWebvhHistory(
     w.baseWeb.get(logUrl(w.orvanta.did)) ?? '',
@@ -243,66 +209,25 @@ export async function resetWorld(w: World): Promise<void> {
   );
 }
 
-/* ---------- signing ---------- */
+/* ---------- who signs ---------- */
 
-export interface SignOptions {
-  body: string;
-  method?: string;
-  url?: string;
-  /** Claim another DID / key id / private key than the signer's own (what an attacker does). */
-  did?: string;
-  keyId?: string;
-  privateKey?: string;
-  capability?: AgentCapability;
-}
+/** What an organization's agent holds. */
+export const keysOf = (org: Org): AgentKeys => ({ did: org.did, keyId: org.keyId, privateKey: org.privateKey });
 
-export async function signRequest(w: World, org: Org, o: SignOptions): Promise<SignedRequest> {
-  const identity = new AgentIdentity({
-    controllerSigner: org.controllerSigner,
-    client: org.key === 'orvanta' ? w.company : org.client,
-  });
-  const method = o.method ?? 'POST';
-  const url = o.url ?? PAYMENTS_URL;
-  const headers = await identity.signHttpRequest({
-    method,
-    url,
-    body: o.body,
-    agentPrivateKey: o.privateKey ?? org.privateKey,
-    agentDid: o.did ?? org.did,
-    verificationMethodId: o.keyId ?? org.keyId,
-    expiresInSeconds: SIGNATURE_LIFETIME_SECONDS,
-    ...(o.capability ? { capability: o.capability } : {}),
-  });
-  return { method, url, body: o.body, headers };
-}
-
-/**
- * A payload signature (RFC-001 §6.2.3) over the invoice's canonical JSON. `claim` lets an attacker put
- * another DID and key id on a signature made with its own key.
- */
-export async function signInvoice(org: Org, canonical: string, claim: { did?: string; keyId?: string } = {}): Promise<SignedInvoice> {
-  const identity = new AgentIdentity({ controllerSigner: org.controllerSigner, client: org.client });
-  return {
-    did: claim.did ?? org.did,
-    keyId: claim.keyId ?? org.keyId,
-    payload: canonical,
-    signature: await identity.signMessage(canonical, org.privateKey),
-  };
-}
+/** The SDK object an organization's agent signs with. The company's is rebuilt for every scene. */
+export const identityOf = (w: World, org: Org): AgentIdentity =>
+  new AgentIdentity({ controllerSigner: org.controllerSigner, client: org.key === 'orvanta' ? w.company : org.client });
 
 /* ---------- anatomy of a signed request ---------- */
 
-export async function contentDigest(body: string): Promise<string> {
-  return `sha-256=:${toBase64(await sha256(body))}:`;
-}
+export { contentDigest };
 
 export async function dissect(req: SignedRequest, publicKeyMultibase: string): Promise<Anatomy> {
   const url = new URL(req.url);
   const digest = await sha256(req.body);
   const label = 'sig1';
-  const input = parseSignatureInputHeader(req.headers['Signature-Input']).get(label);
-  if (!input) throw new Error('The signed request has no sig1 signature');
-  const base = buildSignatureBase({ method: req.method, url: req.url, headers: req.headers }, input);
+  const input = signatureInput(req);
+  const base = signatureBase(req);
   const baseLines = base.split('\n').map((line) => {
     const cut = line.indexOf(': ');
     return { name: line.slice(0, cut), value: line.slice(cut + 2) };
@@ -311,11 +236,10 @@ export async function dissect(req: SignedRequest, publicKeyMultibase: string): P
     const found = input.params.find(([k]) => k === name)?.[1];
     return typeof found === 'string' || typeof found === 'number' ? found : '';
   };
-  const signature = parseSignatureHeader(req.headers['Signature']).get(label) ?? new Uint8Array();
+  const signature = signatureBytes(req);
   let crossCheck: Anatomy['crossCheck'] = 'unavailable';
   try {
-    const key = await crypto.subtle.importKey('raw', new Uint8Array(decodePublicKeyMultibase(publicKeyMultibase)), { name: 'Ed25519' }, false, ['verify']);
-    crossCheck = (await crypto.subtle.verify('Ed25519', key, new Uint8Array(signature), encoder.encode(base))) ? 'ok' : 'failed';
+    crossCheck = (await verifiesByHand(req, publicKeyMultibase)) ? 'ok' : 'failed';
   } catch {
     crossCheck = 'unavailable'; // this runtime has no Ed25519 in WebCrypto
   }
@@ -331,12 +255,12 @@ export async function dissect(req: SignedRequest, publicKeyMultibase: string): P
     authority: url.host,
     path: url.pathname,
     query: url.search || '?',
-    urlProblem: requestUrlFormProblem(req.url),
+    urlProblem: urlProblem(req.url),
     body: req.body,
     bodyBytes: encoder.encode(req.body).length,
     digestHex: toHex(digest),
     digestBase64: toBase64(digest),
-    digestMatches: req.headers['Content-Digest'] === `sha-256=:${toBase64(digest)}:`,
+    digestMatches: req.headers['Content-Digest'] === (await contentDigest(req.body)),
     did,
     didParts: { scid: didParts[2] ?? '', host: didParts[3] ?? '', path: didParts.slice(4).join('/') },
     label,
@@ -504,17 +428,9 @@ export async function bankVerify(w: World, req: SignedRequest, o: { capability?:
   const did = /^\w+="([^"]*)"/.exec(req.headers['Agent-DID'] ?? '')?.[1] ?? '';
   evictAll(w, w.bank, did);
   w.fetched = [];
-  const common = {
-    method: req.method,
-    url: req.url,
-    body: req.body,
-    headers: req.headers,
-    nonceStore: w.nonces,
-    allowedControllers: [w.orvanta.controllerDid],
-  };
   const result = o.capability
-    ? await w.bank.verifyHttpCapabilityInvocation({ ...common, rootControllers: { [PAYMENTS_URL]: [w.orvanta.controllerDid] } })
-    : await w.bank.verifyHttpRequestSignatureDetailed(common);
+    ? await verifyDelegatedPayment(w.bank, req, w.policy, { [PAYMENTS_URL]: [w.orvanta.controllerDid] })
+    : await verifyPayment(w.bank, req, w.policy);
   const fetched = [...w.fetched];
   const reason = result.ok ? undefined : result.reason;
 
@@ -560,6 +476,7 @@ export async function bankVerify(w: World, req: SignedRequest, o: { capability?:
     sdkCall: o.capability ? 'verifyHttpCapabilityInvocation' : 'verifyHttpRequestSignatureDetailed',
     ok: result.ok,
     reason,
+    returned: { value: result },
     stages: stagesFrom(o.capability ? CAPABILITY_STAGES : PLAIN_STAGES, failed, reason, ev),
   };
 }
@@ -570,13 +487,16 @@ export async function agentVerifyInvoice(w: World, invoice: SignedInvoice): Prom
   w.fetched = [];
   let ok = false;
   let reason: string | undefined;
+  let returned: Returned;
   try {
-    ok = await w.agentVerifier.verifySignature(invoice.did, invoice.payload, invoice.signature, invoice.keyId);
+    ok = await invoiceIsAuthentic(w.agentVerifier, invoice);
+    returned = { value: ok };
     // `verifySignature` answers true or false; the demo names the false "signature_false".
     if (!ok) reason = 'signature_false';
   } catch (error) {
     // IdentityCompositionError carries the reason (for example key_purpose_violation).
     reason = (error as { reason?: string }).reason ?? (error instanceof Error ? error.name : 'error');
+    returned = { thrown: { name: error instanceof Error ? error.name : 'Error', reason: (error as { reason?: string }).reason } };
   }
   const fetched = [...w.fetched];
   const ev: Partial<Record<StageId, Evidence>> = {};
@@ -592,5 +512,5 @@ export async function agentVerifyInvoice(w: World, invoice: SignedInvoice): Prom
   }
   ev.key = key.ev;
   ev.signature = { payloadBytes: encoder.encode(invoice.payload).length };
-  return { checker: 'agent', sdkCall: 'verifySignature', ok, reason, stages: stagesFrom(['resolve', 'key', 'signature'], failed, reason, ev) };
+  return { checker: 'agent', sdkCall: 'verifySignature', ok, reason, returned, stages: stagesFrom(['resolve', 'key', 'signature'], failed, reason, ev) };
 }

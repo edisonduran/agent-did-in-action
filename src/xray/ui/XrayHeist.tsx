@@ -5,6 +5,7 @@ import { createWorld, resetWorld, type World } from '../engine/world';
 import { en } from '../i18n/en';
 import { es } from '../i18n/es';
 import type { Dict, Lang } from '../i18n/types';
+import { CodePanel } from './CodePanel';
 import { Html } from './Html';
 import { plateA } from './PlateA';
 import { plateB } from './PlateB';
@@ -53,6 +54,8 @@ interface Runner {
 export function XrayHeist({ onBack }: { onBack: () => void }) {
   const [lang, setLang] = useState<Lang>(initialLang);
   const [xray, setXray] = useState(true);
+  // The left side shows the stage or, with `?code=1` / the C key, the code the step ran.
+  const [code, setCode] = useState(() => new URL(window.location.href).searchParams.get('code') === '1');
   const [cur, setCur] = useState<{ s: number; p: number }>(() => positionFromHash());
   const [view, setView] = useState<View | null>(null);
   const [busy, setBusy] = useState(true);
@@ -71,6 +74,17 @@ export function XrayHeist({ onBack }: { onBack: () => void }) {
   const plateARef = useRef<HTMLDivElement>(null);
   const plateBRef = useRef<HTMLDivElement>(null);
   const scenesRef = useRef<HTMLElement>(null);
+  const codeRef = useRef<HTMLDivElement>(null);
+
+  const toggleCode = useCallback(() => {
+    setCode((on) => {
+      const url = new URL(window.location.href);
+      if (on) url.searchParams.delete('code');
+      else url.searchParams.set('code', '1');
+      window.history.replaceState({}, '', url.toString());
+      return !on;
+    });
+  }, []);
 
   const go = useCallback((s: number, p: number) => {
     if (!SCENES[s]?.steps[p]) return;
@@ -133,11 +147,13 @@ export function XrayHeist({ onBack }: { onBack: () => void }) {
         prev();
       } else if (event.key === 'x' || event.key === 'X') {
         setXray((on) => !on);
+      } else if (event.key === 'c' || event.key === 'C') {
+        toggleCode();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [next, prev]);
+  }, [next, prev, toggleCode]);
 
   useEffect(() => {
     document.title = `${t.ui.title} - Agent-DID`;
@@ -155,6 +171,7 @@ export function XrayHeist({ onBack }: { onBack: () => void }) {
     setPlay({ view, revealed: 0, done: false });
     plateARef.current?.scrollTo(0, 0);
     plateBRef.current?.scrollTo(0, 0);
+    codeRef.current?.scrollTo(0, 0);
     void (async () => {
       await stage.current?.move(view.move, view.packet ?? 'ok', cancelled);
       if (cancelled()) return;
@@ -177,7 +194,8 @@ export function XrayHeist({ onBack }: { onBack: () => void }) {
     if (!done) return;
     plateBRef.current?.querySelector('.verdict')?.scrollIntoView({ block: 'nearest' });
     plateBRef.current?.querySelector('.chk.fail')?.scrollIntoView({ block: 'nearest' });
-  }, [done]);
+    codeRef.current?.querySelector('.ret')?.scrollIntoView({ block: 'nearest' });
+  }, [done, code]);
 
   useEffect(() => {
     plateARef.current?.querySelector('.fresh, .bodybox .chg')?.scrollIntoView({ block: 'nearest' });
@@ -243,6 +261,9 @@ export function XrayHeist({ onBack }: { onBack: () => void }) {
           <button className="switch" type="button" aria-pressed={xray} onClick={() => setXray((on) => !on)} data-testid="xray-toggle">
             {t.ui.xray}
           </button>
+          <button className="switch" type="button" aria-pressed={code} onClick={toggleCode} data-testid="xray-code">
+            {t.code.toggle}
+          </button>
           <button className="pill" type="button" onClick={onBack}>
             {t.ui.gallery}
           </button>
@@ -256,7 +277,20 @@ export function XrayHeist({ onBack }: { onBack: () => void }) {
             <h2>{text.title}</h2>
             {view && view.bankClockAheadMin > 0 && <span className="clock">{t.ui.bankClock(view.bankClockAheadMin)}</span>}
           </div>
-          <Stage ref={stage} view={view} t={t} done={done} />
+          {code ? (
+            <article className="plate codepanel" data-testid="xray-code-panel">
+              <header>
+                <b>{'</>'}</b>
+                <h3>{t.code.title}</h3>
+                <Html as="span" className="legend" html={t.code.note} />
+              </header>
+              <div className="plate-body" ref={codeRef}>
+                {view && <CodePanel refs={view.code} t={t} />}
+              </div>
+            </article>
+          ) : (
+            <Stage ref={stage} view={view} t={t} done={done} />
+          )}
         </section>
         <section className="plates">
           <article className="plate">

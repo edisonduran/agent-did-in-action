@@ -65,4 +65,26 @@ test.describe('X-ray of a heist - production build smoke', () => {
     await openStep(page, 'a7-injected-4');
     await expect(verdict).toHaveAttribute('data-reason', 'target_mismatch');
   });
+
+  test('the code panel prints the SDK call a step ran and what it answered', async ({ page }) => {
+    await openStep(page, 'a2-wire-2');
+    await expect(page.getByTestId('xray-code-panel')).toHaveCount(0);
+
+    await page.keyboard.press('c');
+    const panel = page.getByTestId('xray-code-panel');
+    await expect(panel.locator('.src[data-file="bank"]')).toContainText('bank.verifyHttpRequestSignatureDetailed({');
+    await expect(panel.locator('.sdk', { hasText: 'verifyHttpRequestSignatureDetailed' })).toBeVisible();
+    await expect(page.getByTestId('xray-returned')).toContainText("reason: 'digest_mismatch'");
+    await expect(page).toHaveURL(/[?&]code=1/);
+
+    // The panel follows the story: the step before is the attacker editing the body.
+    await page.getByTestId('xray-prev').click();
+    await settled(page);
+    await expect(panel.locator('.src[data-file="attacker"]')).toContainText('JSON.stringify');
+    await expect(page.getByTestId('xray-returned')).toHaveCount(0);
+
+    await page.getByTestId('xray-code').click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator('svg.stage')).toBeVisible();
+  });
 });
